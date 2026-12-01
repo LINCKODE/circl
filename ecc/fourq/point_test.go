@@ -2,6 +2,8 @@ package fourq
 
 import (
 	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
 	"math/big"
 	"testing"
 
@@ -208,6 +210,41 @@ func TestScalarMult(t *testing.T) {
 	})
 }
 
+func TestDoubleScalarMult(t *testing.T) {
+
+	want := "8cd1b92a5ee686eed483b2fc691a202ba09566e416a8774a2fca098075f2e774"
+
+	var k = [32]byte{
+		0x09, 0x58, 0x2b, 0xb4, 0x34, 0x9a, 0xfd, 0x1c,
+		0x23, 0xa8, 0xba, 0x06, 0x19, 0x62, 0xfb, 0x34,
+		0x35, 0x77, 0xe6, 0x77, 0x1e, 0x31, 0x5c, 0x21,
+		0x81, 0x98, 0x87, 0x01, 0x6d, 0xdb, 0x84, 0x27,
+	}
+
+	var l = [32]byte{
+		0xd1, 0x68, 0x56, 0xdc, 0x3d, 0xad, 0x5d, 0x45,
+		0x6c, 0x7b, 0x5e, 0x51, 0x17, 0x22, 0xb7, 0xa6,
+		0x90, 0x4b, 0x55, 0x76, 0x54, 0xbb, 0x2c, 0xca,
+		0x33, 0xe8, 0x3e, 0x77, 0xc5, 0x34, 0xb4, 0xff,
+	}
+
+	P := Point{}
+	P.SetGenerator()
+
+	P.DoubleScalarMult(&k, &P, &l)
+
+	encoded := [32]byte{}
+
+	P.Marshal(&encoded)
+
+	got := hex.EncodeToString(encoded[:])
+
+	if got != want {
+		test.ReportError(t, got, want, P)
+	}
+
+}
+
 func TestScalar(t *testing.T) {
 	const testTimes = 1 << 12
 	var xx [5]uint64
@@ -341,4 +378,55 @@ func BenchmarkPoint(b *testing.B) {
 			P.ScalarMult(&k, &R)
 		}
 	})
+}
+
+func TestIsWeak(t *testing.T) {
+	var id, g Point
+	id.SetIdentity()
+	if !id.IsWeak() {
+		t.Error("identity must be flagged weak")
+	}
+	g.SetGenerator()
+	if g.IsWeak() {
+		t.Error("generator (order r) must NOT be flagged weak")
+	}
+}
+
+func TestIsWeak_LowOrderVectors(t *testing.T) {
+	weak := []struct {
+		name  string
+		limbs [4]uint64
+	}{
+		{"identity (0,1) order 1", [4]uint64{1, 0, 0, 0}},
+		{"NULL_ID (i,0) order 4", [4]uint64{0, 0, 0, 0}},
+		{"(-i,0) order 4", [4]uint64{0, 0, 0, 0x8000000000000000}},
+		{"(0,-1) order 2", [4]uint64{0xFFFFFFFFFFFFFFFE, 0x7FFFFFFFFFFFFFFF, 0, 0}},
+	}
+	for _, w := range weak {
+		var b [Size]byte
+		for i := 0; i < 4; i++ {
+			binary.LittleEndian.PutUint64(b[i*8:], w.limbs[i])
+		}
+		var P Point
+		// identity/NULL_ID may not round-trip through Unmarshal; construct as needed.
+		if !P.Unmarshal(&b) {
+			t.Fatalf("%s: failed to decode", w.name)
+		}
+		if !P.IsWeak() {
+			t.Errorf("%s: must be flagged weak", w.name)
+		}
+	}
+}
+
+func TestIsWeak_NoFalsePositive(t *testing.T) {
+	const testTimes = 1 << 12
+	var k [Size]byte
+	for i := 0; i < testTimes; i++ {
+		_, _ = rand.Read(k[:])
+		var P Point
+		P.ScalarBaseMult(&k) // order r by construction
+		if P.IsWeak() {
+			t.Fatalf("false positive on valid key: %x", k)
+		}
+	}
 }
