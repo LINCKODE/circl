@@ -97,8 +97,7 @@ func (P *Point) ScalarMultCofactor(k *[Size]byte, Q *Point, clearCofactor bool) 
 
 // DoubleScalarMult calculates P = k*G + l*Q, where the G is the generator.
 func (P *Point) DoubleScalarMult(k *[Size]byte, Q *Point, l *[Size]byte) {
-
-	//Based on FourQLib's no endomorphism ecc_mul_double:
+	// Based on FourQLib's no endomorphism ecc_mul_double:
 
 	/*
 		point_t A;
